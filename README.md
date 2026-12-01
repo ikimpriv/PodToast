@@ -10,13 +10,13 @@ PodToast is an independent MIT-licensed project, originally developed for
 [FarshMac](https://github.com/ikimpriv/FarshMac). The agent is in `cmd/podtoast`;
 the protocol and client are in `internal/podtoast`.
 
-Container image: **`ghcr.io/ikimpriv/podtoast:0.9.0`**, for Linux amd64 and arm64.
+Container image: **`ghcr.io/ikimpriv/podtoast:0.9.1`**, for Linux amd64 and arm64.
 Release tags also update `latest`; main-branch builds use `edge`.
 See [architecture and protocol](docs/ARCHITECTURE.md) and [security](SECURITY.md).
 
 ## Use from FarshMac
 
-1. Use `ghcr.io/ikimpriv/podtoast:0.9.0`, or a digest-pinned copy in your own registry.
+1. Use `ghcr.io/ikimpriv/podtoast:0.9.1`, or a digest-pinned copy in your own registry.
    The cluster must allow GHCR pulls and the required debug-container permissions.
 2. Select a pod, or enter/select its container, then press **Alt+Enter / F11 → Attach ephemeral container… → PodToast**.
    Enter the image, image pull policy and timeout. Select targets with checkboxes;
@@ -273,7 +273,7 @@ it explicitly on accelerator nodes with the label
 FarshMac locates this exporter on the selected node via the Kubernetes API.
 
 The example below assumes an image built from this checkout, available from GHCR as
-`ghcr.io/ikimpriv/podtoast:0.9.0`. Apply it in an administrator-managed
+`ghcr.io/ikimpriv/podtoast:0.9.1`. Apply it in an administrator-managed
 namespace. Select only nodes intended for host process monitoring and limit
 access to the metrics port with cluster network policy. For NVIDIA, add
 `--nvidia` and use a runtime that gives this collector access to NVIDIA
@@ -303,7 +303,7 @@ spec:
         podtoast.dev/device-metrics: "true"
       containers:
         - name: metrics
-          image: ghcr.io/ikimpriv/podtoast:0.9.0
+          image: ghcr.io/ikimpriv/podtoast:0.9.1
           imagePullPolicy: IfNotPresent
           args: ["device-metrics", "--listen=:9108"]
           ports:
@@ -322,3 +322,9 @@ A workload-scoped PodToast observes DRM counters for verified target processes
 and includes those samples in its bounded metrics history. It does not need
 host PID access. The host collector is unnecessary for node-wide GSP usage
 if the Blaize device plugin already exports per-device utilization.
+
+The device memory gauge reports bytes. PodToast reads GSP memory and supported
+NVIDIA VRAM counters from fdinfo alongside engine counters, counting each DRM
+client once per device. The node collector prefers fdinfo when both sources
+report the device and can use NVML-backed `nvidia-smi` for whole-device memory
+on drivers without fdinfo accounting.

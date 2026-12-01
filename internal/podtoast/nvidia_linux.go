@@ -15,14 +15,15 @@ import (
 )
 
 type nvidiaDevice struct {
-	id    string
-	ratio float64
+	id     string
+	ratio  float64
+	memory *uint64
 }
 
 func parseNVIDIADevices(text string) map[string]nvidiaDevice {
 	out := map[string]nvidiaDevice{}
 	r := csv.NewReader(strings.NewReader(text))
-	r.FieldsPerRecord = 3
+	r.FieldsPerRecord = 5
 	for {
 		row, err := r.Read()
 		if errors.Is(err, io.EOF) {
@@ -35,11 +36,18 @@ func parseNVIDIADevices(text string) map[string]nvidiaDevice {
 		if _, err := strconv.ParseUint(index, 10, 16); err != nil || !strings.HasPrefix(id, "GPU-") || len(id) > 80 {
 			continue
 		}
-		ratio, ok := nvidiaRatio(strings.TrimSpace(row[2]))
+		if address := CanonicalPCIAddress(row[2]); strings.Count(address, ":") == 2 && len(address) <= 16 {
+			id = address
+		}
+		ratio, ok := nvidiaRatio(strings.TrimSpace(row[3]))
 		if !ok {
 			ratio = -1
 		}
-		out[index] = nvidiaDevice{id, ratio}
+		var memory *uint64
+		if n, ok := fdinfoBytes(strings.TrimSpace(row[4])+" MiB", false); ok {
+			memory = &n
+		}
+		out[index] = nvidiaDevice{id, ratio, memory}
 	}
 	return out
 }
@@ -141,7 +149,7 @@ func nvidiaCommand(ctx context.Context, path string, args ...string) (string, er
 }
 
 func sampleNVIDIA(ctx context.Context, path string) []DeviceUsage {
-	text, err := nvidiaCommand(ctx, path, "--query-gpu=index,uuid,utilization.gpu", "--format=csv,noheader,nounits")
+	text, err := nvidiaCommand(ctx, path, "--query-gpu=index,uuid,pci.bus_id,utilization.gpu,memory.used", "--format=csv,noheader,nounits")
 	if err != nil {
 		return nil
 	}
@@ -150,6 +158,9 @@ func sampleNVIDIA(ctx context.Context, path string) []DeviceUsage {
 	for _, d := range devices {
 		if d.ratio >= 0 {
 			out = append(out, DeviceUsage{Driver: "nvidia", Device: d.id, Engine: "gpu", Ratio: d.ratio})
+		}
+		if d.memory != nil {
+			out = append(out, DeviceUsage{Driver: "nvidia", Device: d.id, Engine: "memory", MemoryBytes: d.memory, MemoryScope: "device"})
 		}
 	}
 	text, err = nvidiaCommand(ctx, path, "pmon", "-s", "u", "-c", "1")

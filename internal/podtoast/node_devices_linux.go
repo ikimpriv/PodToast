@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -35,10 +34,9 @@ func NodeDeviceMetrics(ctx context.Context, enableNVIDIA bool) http.Handler {
 			request, cancel := context.WithTimeout(ctx, 4*time.Second)
 			usage := append([]DeviceUsage(nil), collector.sample(request, "/proc", 0)...)
 			if path != "" {
-				usage = append(usage, sampleNVIDIA(request, path)...)
+				usage = mergeNVIDIAUsage(usage, sampleNVIDIA(request, path))
 			}
 			cancel()
-			usage = preferNVIDIA(usage)
 			var body bytes.Buffer
 			writeDeviceUsage(&body, usage)
 			state.Lock()
@@ -74,21 +72,21 @@ func NodeDeviceMetrics(ctx context.Context, enableNVIDIA bool) http.Handler {
 	})
 }
 
-func preferNVIDIA(values []DeviceUsage) []DeviceUsage {
-	nvml := false
-	for _, v := range values {
-		nvml = nvml || v.Driver == "nvidia" && v.Engine == "gpu"
+func mergeNVIDIAUsage(fdinfo, nvml []DeviceUsage) []DeviceUsage {
+	type key struct {
+		device string
+		memory bool
 	}
-	if !nvml {
-		return values
-	}
-	out := values[:0]
-	for _, v := range values {
-		// NVML uses UUIDs while DRM uses PCI IDs. Don't show a duplicate
-		// estimate for the same NVIDIA hardware alongside the NVML view.
-		if v.Driver != "nvidia" || strings.HasPrefix(v.Device, "GPU-") {
-			out = append(out, v)
+	seen := map[key]bool{}
+	for _, v := range fdinfo {
+		if v.Driver == "nvidia" && (v.MemoryBytes != nil || v.Ratio >= 0) {
+			seen[key{v.Device, v.MemoryBytes != nil}] = true
 		}
 	}
-	return out
+	for _, v := range nvml {
+		if v.ContainerID != "" || !seen[key{v.Device, v.MemoryBytes != nil}] {
+			fdinfo = append(fdinfo, v)
+		}
+	}
+	return fdinfo
 }

@@ -93,12 +93,13 @@ func numericChildren(ctx context.Context, path string, visit func(string) error)
 	}
 }
 
-func collectFDInfo(ctx context.Context, proc string, target int) (map[deviceClient]engineCounter, error) {
+func collectFDInfo(ctx context.Context, proc string, target int) (map[deviceClient]engineCounter, []DeviceUsage, error) {
 	filter, err := deviceProcessFilter(proc, target)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := map[deviceClient]engineCounter{}
+	memory := map[deviceClient]uint64{}
 	pids, fds := 0, 0
 	err = numericChildren(ctx, proc, func(pid string) error {
 		pids++
@@ -124,12 +125,19 @@ func collectFDInfo(ctx context.Context, proc string, target int) (map[deviceClie
 			if err != nil {
 				return nil
 			}
-			driver, device, client, engines := parseFDInfo(text)
-			if len(engines) == 0 {
+			driver, device, client, engines, bytes := parseFDInfo(text)
+			if len(engines) == 0 && bytes == nil {
 				return nil
 			}
 			if device == "" {
 				device = fmt.Sprintf("%d:%d", unix.Major(uint64(st.Rdev)), unix.Minor(uint64(st.Rdev)))
+			}
+			if bytes != nil {
+				key := deviceClient{deviceEngine{driver, device, ""}, client}
+				memory[key] = max(memory[key], *bytes)
+				if len(memory) > 8192 {
+					return fmt.Errorf("device scan: memory counter limit reached")
+				}
 			}
 			for name, counter := range engines {
 				key := deviceClient{deviceEngine{driver, device, name}, client}
@@ -147,7 +155,7 @@ func collectFDInfo(ctx context.Context, proc string, target int) (map[deviceClie
 		}
 		return err
 	})
-	return out, err
+	return out, deviceClientMemory(memory), err
 }
 
 func (d *deviceCollector) sample(ctx context.Context, proc string, target int) []DeviceUsage {
@@ -161,12 +169,12 @@ func (d *deviceCollector) sample(ctx context.Context, proc string, target int) [
 	ctx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	counters, err := collectFDInfo(ctx, proc, target)
+	counters, memory, err := collectFDInfo(ctx, proc, target)
 	d.sampled = start
 	if err != nil {
 		d.usage = nil
 		return nil
 	}
-	d.usage = d.sampler.update(counters, start)
+	d.usage = append(d.sampler.update(counters, start), memory...)
 	return d.usage
 }

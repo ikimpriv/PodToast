@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+- Export Blaize GSP used memory and NVIDIA resident VRAM from driver-provided fdinfo, deduplicating DRM clients per device.
+- Report whole-device NVIDIA memory from the node collector's NVML-backed fallback when fdinfo does not expose it.
+- Match PCI addresses across fdinfo and NVML to prefer fdinfo and avoid duplicate device samples.
+- Include memory gauges in retained workload history.
+
 ## 0.9.0
 
 - Export per-device engine utilization for target containers from Linux DRM fdinfo, including Blaize GSP core, DMA and PCIe DMA. Verify the target cgroup and deduplicate DRM clients.

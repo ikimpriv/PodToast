@@ -34,8 +34,8 @@ func TestFDInfoScopedToTargetAndDeduplicated(t *testing.T) {
 		}
 	}
 	for _, spec := range []struct{ pid, count int }{{1, 1}, {0, 2}} {
-		got, err := collectFDInfo(context.Background(), root, spec.pid)
-		if err != nil || len(got) != spec.count {
+		got, memory, err := collectFDInfo(context.Background(), root, spec.pid)
+		if err != nil || len(got) != spec.count || len(memory) != 1 || *memory[0].MemoryBytes != uint64(spec.count) {
 			t.Fatalf("target %d: %v, %v", spec.pid, got, err)
 		}
 	}
@@ -46,7 +46,10 @@ func TestNVIDIAPmonAttributesOnlyContainerProcesses(t *testing.T) {
 	if got := containerRuntimeID("0::/kubepods.slice/pod.slice/cri-containerd-" + id + ".scope"); got != id {
 		t.Fatal(got)
 	}
-	devices := parseNVIDIADevices("0, GPU-abc, 78\n1, GPU-other, [N/A]\n")
+	devices := parseNVIDIADevices("0, GPU-abc, [N/A], 78, 220\n1, GPU-other, [N/A], [N/A], [N/A]\n")
+	if devices["0"].memory == nil || *devices["0"].memory != 220<<20 || devices["1"].memory != nil {
+		t.Fatal("incorrect NVIDIA memory samples", devices)
+	}
 	lines := "# gpu pid type sm mem enc dec command\n0 100 C 33 10 - 18 example\n0 100 C 33 10 - 18 duplicate\n0 102 C 12 3 5 1 system\n0 101 C 7 4 - - example\n"
 	got := parseNVIDIAProcesses(lines, devices, func(pid string) string {
 		if pid == "102" {

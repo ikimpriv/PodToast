@@ -18,10 +18,12 @@ type deviceClient struct {
 	client uint64
 }
 
-func parseFDInfo(text string) (string, string, uint64, map[string]engineCounter) {
+func parseFDInfo(text string) (string, string, uint64, map[string]engineCounter, *uint64) {
 	var driver, device, pci string
 	var client uint64
 	identified, gsp := false, false
+	var gspBytes *uint64
+	resident, legacy := map[string]uint64{}, map[string]uint64{}
 	times, cycles, totals, capacities := map[string]uint64{}, map[string]uint64{}, map[string]uint64{}, map[string]uint64{}
 	for line := range strings.SplitSeq(text, "\n") {
 		key, value, ok := strings.Cut(line, ":")
@@ -42,7 +44,22 @@ func parseFDInfo(text string) (string, string, uint64, map[string]engineCounter)
 			identified = err == nil
 		case "drm-memory-gsp":
 			gsp = true
+			if n, ok := fdinfoBytes(value, true); ok {
+				gspBytes = &n
+			}
 		default:
+			if region, ok := strings.CutPrefix(key, "drm-resident-"); ok {
+				if n, ok := fdinfoBytes(value, true); ok {
+					resident[region] = n
+				}
+				continue
+			}
+			if region, ok := strings.CutPrefix(key, "drm-memory-"); ok {
+				if n, ok := fdinfoBytes(value, true); ok {
+					legacy[region] = n
+				}
+				continue
+			}
 			for _, field := range []struct {
 				prefix, unit string
 				values       map[string]uint64
@@ -68,11 +85,14 @@ func parseFDInfo(text string) (string, string, uint64, map[string]engineCounter)
 	if gsp || driver == "" && strings.HasPrefix(device, "accel") && pcieDMA {
 		driver = "blaize"
 	}
+	if driver == "nvidia-drm" || driver == "nouveau" {
+		driver = "nvidia"
+	}
 	if pci != "" && (driver != "blaize" || device == "") {
-		device = pci
+		device = CanonicalPCIAddress(pci)
 	}
 	if !identified || driver == "" || len(driver) > 48 || len(device) > 96 {
-		return "", "", 0, nil
+		return "", "", 0, nil, nil
 	}
 	engines := map[string]engineCounter{}
 	for engine, busy := range times {
@@ -85,7 +105,63 @@ func parseFDInfo(text string) (string, string, uint64, map[string]engineCounter)
 			}
 		}
 	}
-	return driver, device, client, engines
+	memory := gspBytes
+	if driver == "nvidia" {
+		for _, fields := range []map[string]uint64{resident, legacy} {
+			for _, region := range []string{"vram", "local", "fb"} {
+				if n, ok := fields[region]; ok {
+					memory = &n
+					break
+				}
+			}
+			if memory != nil {
+				break
+			}
+		}
+	}
+	return driver, device, client, engines, memory
+}
+
+func fdinfoBytes(value string, bareBytes bool) (uint64, bool) {
+	fields := strings.Fields(value)
+	if len(fields) == 0 || len(fields) > 2 {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	if len(fields) == 1 {
+		return n, bareBytes
+	}
+	var unit uint64
+	switch fields[1] {
+	case "B":
+		unit = 1
+	case "KiB":
+		unit = 1 << 10
+	case "MiB":
+		unit = 1 << 20
+	default:
+		return 0, false
+	}
+	return n * unit, n <= math.MaxUint64/unit
+}
+
+func deviceClientMemory(samples map[deviceClient]uint64) []DeviceUsage {
+	totals := map[deviceEngine]uint64{}
+	for client, size := range samples {
+		total := totals[client.deviceEngine]
+		totals[client.deviceEngine] = total + min(size, math.MaxUint64-total)
+	}
+	var out []DeviceUsage
+	for key, total := range totals {
+		out = append(out, DeviceUsage{Driver: key.driver, Device: key.device, Engine: "memory", MemoryBytes: &total, MemoryScope: "clients"})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Driver+"/"+out[i].Device < out[j].Driver+"/"+out[j].Device
+	})
+	return out[:min(len(out), 64)]
 }
 
 type deviceSampler struct {
