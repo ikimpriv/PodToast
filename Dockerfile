@@ -5,10 +5,11 @@ ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY LICENSE /licenses/MIT.txt
-RUN go mod download golang.org/x/net golang.org/x/text \
+RUN go mod download golang.org/x/net golang.org/x/text golang.org/x/sys \
  && cp /usr/local/go/LICENSE /licenses/Go.txt \
  && cp /go/pkg/mod/golang.org/x/net@*/LICENSE /licenses/x-net.txt \
- && cp /go/pkg/mod/golang.org/x/text@*/LICENSE /licenses/x-text.txt
+ && cp /go/pkg/mod/golang.org/x/text@*/LICENSE /licenses/x-text.txt \
+ && cp /go/pkg/mod/golang.org/x/sys@*/LICENSE /licenses/x-sys.txt
 COPY internal/podtoast ./internal/podtoast
 COPY cmd/podtoast ./cmd/podtoast
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /podtoast ./cmd/podtoast

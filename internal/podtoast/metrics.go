@@ -51,7 +51,7 @@ func (s *Server) MetricsHandler() http.Handler {
 		defer s.metricsMu.Unlock()
 		ctx, cancel := context.WithTimeout(r.Context(), metricsTimeout)
 		defer cancel()
-		snap := s.snapshot(ctx)
+		snap := s.metricSnapshot(ctx)
 		if ctx.Err() != nil {
 			http.Error(w, "scrape cancelled or timed out", 503)
 			return
@@ -63,6 +63,7 @@ func (s *Server) MetricsHandler() http.Handler {
 }
 
 func writeMetrics(w io.Writer, s Snapshot) {
+	writeDeviceUsage(w, s.devices)
 	emit := func(name, kind, help string, value float64) {
 		fmt.Fprintf(w, "# HELP podtoast_%s %s\n# TYPE podtoast_%s %s\npodtoast_%s %s\n", name, help, name, kind, name, strconv.FormatFloat(value, 'g', -1, 64))
 	}

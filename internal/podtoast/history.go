@@ -10,9 +10,10 @@ import (
 	"time"
 )
 
-const HistoryFrames = 120 // ten minutes at five-second intervals
-const HistoryBytes = 1 << 20
 const HistoryInterval = 5 * time.Second
+const HistoryWindow = 20 * time.Minute
+const HistoryFrames = int(HistoryWindow/HistoryInterval) + 1
+const HistoryBytes = 4 << 20
 
 type HistoryFrame struct {
 	At   int64  `json:"at"`
@@ -31,7 +32,7 @@ func (h *MetricsHistory) Append(at time.Time, body string) {
 	start := len(h.Frames)
 	for start > 0 && len(h.Frames)-start < HistoryFrames {
 		f := h.Frames[start-1]
-		if bytes+len(f.Body) > HistoryBytes || at.UnixMilli()-f.At > int64(10*time.Minute/time.Millisecond) {
+		if bytes+len(f.Body) > HistoryBytes || at.UnixMilli()-f.At > HistoryWindow.Milliseconds() {
 			break
 		}
 		bytes += len(f.Body)

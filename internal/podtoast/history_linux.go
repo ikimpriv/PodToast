@@ -73,6 +73,7 @@ func CollectMetricsHistory(ctx context.Context) {
 		return
 	}
 	histories := map[string]*MetricsHistory{}
+	devices := map[string]*deviceCollector{}
 	sample := func() {
 		entries, err := os.ReadDir("/proc")
 		if err != nil {
@@ -121,6 +122,12 @@ func CollectMetricsHistory(ctx context.Context) {
 			server := Server{Root: root, TargetPID: pid, LightMetrics: true}
 			request, cancel := context.WithTimeout(ctx, 2*time.Second)
 			snap := server.snapshot(request)
+			collector := devices[key]
+			if collector == nil {
+				collector = &deviceCollector{}
+				devices[key] = collector
+			}
+			snap.devices = collector.sample(request, "/proc", pid)
 			cancel()
 			if ctx.Err() != nil {
 				return
@@ -143,6 +150,7 @@ func CollectMetricsHistory(ctx context.Context) {
 		for key := range histories {
 			if !active[key] {
 				delete(histories, key)
+				delete(devices, key)
 				_ = os.Remove(filepath.Join(historyDirectory, key))
 			}
 		}

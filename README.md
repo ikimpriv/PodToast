@@ -10,13 +10,13 @@ PodToast is an independent MIT-licensed project, originally developed for
 [FarshMac](https://github.com/ikimpriv/FarshMac). The agent is in `cmd/podtoast`;
 the protocol and client are in `internal/podtoast`.
 
-Container image: **`ghcr.io/ikimpriv/podtoast:0.8.2`**, for Linux amd64 and arm64.
+Container image: **`ghcr.io/ikimpriv/podtoast:0.9.0`**, for Linux amd64 and arm64.
 Release tags also update `latest`; main-branch builds use `edge`.
 See [architecture and protocol](docs/ARCHITECTURE.md) and [security](SECURITY.md).
 
 ## Use from FarshMac
 
-1. Use `ghcr.io/ikimpriv/podtoast:0.8.2`, or a digest-pinned copy in your own registry.
+1. Use `ghcr.io/ikimpriv/podtoast:0.9.0`, or a digest-pinned copy in your own registry.
    The cluster must allow GHCR pulls and the required debug-container permissions.
 2. Select a pod, or enter/select its container, then press **Alt+Enter / F11 → Attach ephemeral container… → PodToast**.
    Enter the image, image pull policy and timeout. Select targets with checkboxes;
@@ -226,13 +226,11 @@ CPU and memory come directly from verified target cgroups, without metrics-serve
 
 ## Background metrics history
 
-New builds collect basic target cgroup, filesystem-capacity and network-interface
-metrics during `idle`, even with no connected client. The collector samples every
-five seconds and retains up to ten minutes (120 frames), bounded to 1 MiB of metric
-text per target and at most 16 distinct target roots. Under high cardinality, the
-byte limit may shorten retention. It avoids process enumeration, mount inventory
-and socket-table scans for each sample. Filesystem capacity is not writable-layer
-or ephemeral-storage usage.
+PodToast collects target cgroup, filesystem-capacity, device, and network-interface
+metrics during `idle`, even with no connected client. It samples every five seconds
+and retains up to 20 minutes (241 frames), bounded to 4 MiB of metric text per
+target and at most 16 target roots. High cardinality can shorten retention.
+Filesystem capacity measures the backing filesystem.
 
 History lives in the toolbox's private `/tmp/podtoast-metrics-history` directory;
 it does not write into target containers or expose a new network listener. The
@@ -264,3 +262,63 @@ records remain in the Pod.
 ### Container memory breakdown
 
 Version 0.8.2 exports `podtoast_memory_working_set_bytes` (total minus inactive file cache, clamped at zero), `podtoast_memory_anonymous_bytes` (application anonymous memory), and `podtoast_memory_file_cache_bytes` (file cache, including tmpfs/shared memory). `podtoast_memory_usage_bytes` remains total cgroup usage for compatibility. Working set includes active cache and kernel memory; these series are not additive. Missing `memory.stat` fields are omitted rather than treated as zero. The autonomous history collector retains all four series.
+
+## Node device collector
+
+Run a separate PodToast process with `device-metrics` to collect DRM counters
+from all visible processes. The command only serves `GET /metrics`. It samples
+every five seconds and starts on loopback by default. For Kubernetes, deploy
+it explicitly on accelerator nodes with the label
+`app.kubernetes.io/name: podtoast-device-metrics` and a port named `metrics`.
+FarshMac locates this exporter on the selected node via the Kubernetes API.
+
+The example below assumes an image built from this checkout, available from GHCR as
+`ghcr.io/ikimpriv/podtoast:0.9.0`. Apply it in an administrator-managed
+namespace. Select only nodes intended for host process monitoring and limit
+access to the metrics port with cluster network policy. For NVIDIA, add
+`--nvidia` and use a runtime that gives this collector access to NVIDIA
+devices and the driver-provided `nvidia-smi`/NVML utility. The NVIDIA Container
+Toolkit may require setting the runtime class, `NVIDIA_VISIBLE_DEVICES=all`
+and `NVIDIA_DRIVER_CAPABILITIES=utility` depending on cluster setup. The
+exporter can include runtime container IDs for workload attribution.
+Some NVML drivers or MIG configurations omit per-process utilization.
+
+```yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: podtoast-device-metrics
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: podtoast-device-metrics
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: podtoast-device-metrics
+    spec:
+      hostPID: true
+      automountServiceAccountToken: false
+      nodeSelector:
+        podtoast.dev/device-metrics: "true"
+      containers:
+        - name: metrics
+          image: ghcr.io/ikimpriv/podtoast:0.9.0
+          imagePullPolicy: IfNotPresent
+          args: ["device-metrics", "--listen=:9108"]
+          ports:
+            - name: metrics
+              containerPort: 9108
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["SYS_PTRACE"]
+```
+
+A workload-scoped PodToast observes DRM counters for verified target processes
+and includes those samples in its bounded metrics history. It does not need
+host PID access. The host collector is unnecessary for node-wide GSP usage
+if the Blaize device plugin already exports per-device utilization.

@@ -32,3 +32,15 @@ func TestHistoryBoundsAndEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDeviceHistoryRetainsTwentyMinutes(t *testing.T) {
+	h := MetricsHistory{}
+	now := time.Now()
+	body := strings.Repeat("x", 12<<10) // A busy target with multiple engine series.
+	for i := 0; i <= HistoryFrames; i++ {
+		h.Append(now.Add(time.Duration(i)*HistoryInterval), body)
+	}
+	if len(h.Frames) != HistoryFrames || h.Frames[len(h.Frames)-1].At-h.Frames[0].At != HistoryWindow.Milliseconds() {
+		t.Fatal("device history fell short of twenty minutes", len(h.Frames))
+	}
+}

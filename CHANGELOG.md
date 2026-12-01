@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Export per-device engine utilization for target containers from Linux DRM fdinfo, including Blaize GSP core, DMA and PCIe DMA. Verify the target cgroup and deduplicate DRM clients.
+- Add the opt-in, metrics-only `device-metrics` command for node visibility. With `--nvidia`, it uses the collector's NVML-backed `nvidia-smi` and attributes process samples by runtime container ID.
+- Retain up to 20 minutes of metrics history while idle, including device measurements. Keep the history bounded by frames and bytes.
+
 ## 0.8.2
 
 - Export working set, anonymous application memory, and file cache separately from total cgroup memory.

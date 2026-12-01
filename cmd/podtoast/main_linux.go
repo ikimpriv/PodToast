@@ -95,6 +95,24 @@ func run() error {
 		}
 		return nil
 	}
+	if os.Args[1] == "device-metrics" {
+		flags := flag.NewFlagSet("device-metrics", flag.ContinueOnError)
+		address := flags.String("listen", "127.0.0.1:9108", "read-only device metrics address")
+		nvidia := flags.Bool("nvidia", false, "use the collector's nvidia-smi (NVML)")
+		if err := flags.Parse(os.Args[2:]); err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		server := &http.Server{Addr: *address, Handler: podtoast.NodeDeviceMetrics(ctx, *nvidia),
+			ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10}
+		stopHTTP := context.AfterFunc(ctx, func() { _ = server.Close() })
+		defer stopHTTP()
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			return err
+		}
+		return nil
+	}
 	if os.Args[1] != "serve" {
 		return fmt.Errorf("unknown command")
 	}

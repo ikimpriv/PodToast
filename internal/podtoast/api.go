@@ -69,6 +69,7 @@ type Section struct {
 	Unavailable string `json:"unavailable,omitempty"`
 }
 type Snapshot struct {
+	devices   []DeviceUsage
 	At        time.Time `json:"at"`
 	TargetPID int       `json:"targetPID"`
 	Processes Section   `json:"processes"`

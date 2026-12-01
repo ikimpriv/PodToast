@@ -24,6 +24,7 @@ type Owner struct{ UID, GID int }
 
 type Server struct {
 	metricsMu    sync.Mutex
+	devices      deviceCollector
 	LightMetrics bool
 	History      func() (MetricsHistory, error)
 	DefaultOwner *Owner
